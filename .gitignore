@@ -1,0 +1,10 @@
+.*/
+!.gitignore
+!.github/
+.env
+*.code-workspace
+__pycache__/
+result
+result-*
+/build/
+/logs/
