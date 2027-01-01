@@ -5,8 +5,6 @@
     useNetworkd = true;
     useDHCP = false;
     enableIPv6 = false;
-    # Set from the VM's properties by vapp-seed.
-    firewall.enable = true;
   };
   systemd.network = {
     networks."90-dhcp" = {

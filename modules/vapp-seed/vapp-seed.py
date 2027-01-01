@@ -71,6 +71,14 @@ SOURCE_FILE = "/etc/vapp-seed/source"
 GROUPS_FILE = "/etc/vapp-seed/admin-groups"
 KEYS_DIR = "/etc/ssh/authorized_keys.d"
 NETWORK_DIR = "/run/systemd/network"
+# Audit watches on the admin's files, loaded after this script, before the
+# rules are locked (rules take no wildcards).
+AUDIT_RULES = "/run/vapp-seed/admin.rules"
+SHELL_STARTUP_FILES = (".bashrc", ".profile", ".bash_profile", ".bash_login", ".bash_logout")
+# The flag makes aide-baseline.timer accept the changes made here; an
+# identity reset deletes the baseline, and the timer makes a new one.
+AIDE_DB = "/var/lib/aide/aide.db"
+AIDE_ACCEPT_FLAG = STATE_DIR + "/aide-accept-pending"
 NET_CLASS_DIR = "/sys/class/net"
 SHELL = "/run/current-system/sw/bin/bash"
 
@@ -639,17 +647,29 @@ def admin_groups():
         return f.read().split()
 
 
+def sort_passwd(path="/etc/passwd"):
+    """Accounts in the order NixOS writes them at every boot (by UID), so the
+    file doesn't change at the next one."""
+    with open(path) as f:
+        lines = f.read().splitlines()
+    lines.sort(key=lambda line: int(line.split(":")[2]))
+    write_if_changed(path, "\n".join(lines) + "\n", mode=0o644)
+
+
 def create_user(state, groups):
     """Create the admin account. After a boot into a generation without it,
     the recorded UID is used again, so the files in its home still match."""
     user = state["username"]
-    cmd = ["useradd", "-g", "users", "-G", ",".join(groups), "-s", SHELL,
+    # No subordinate IDs: NixOS drops ranges it didn't assign itself.
+    cmd = ["useradd", "-K", "SUB_UID_COUNT=0", "-K", "SUB_GID_COUNT=0",
+           "-g", "users", "-G", ",".join(groups), "-s", SHELL,
            "-p", state["password_hash"]]
     if state.get("uid"):
         cmd += ["-u", str(state["uid"])]
     home = "/home/" + user
     cmd += ["-M" if os.path.isdir(home) else "-m", "-d", home, user]
     run(*cmd)
+    sort_passwd()
     entry = pwd.getpwnam(user)
     os.chmod(entry.pw_dir, 0o700)
     state["uid"] = entry.pw_uid
@@ -659,6 +679,7 @@ def rename_user(state, new):
     """Rename the account and move its home."""
     old = state["username"]
     run("usermod", "-l", new, "-d", "/home/" + new, "-m", old)
+    sort_passwd()
     state["former"] = sorted(set(state.get("former", [])) - {new} | {old})
     state["username"] = new
 
@@ -731,11 +752,47 @@ def apply_account(values, pw_hash, state, groups):
             log("ERROR: setting password of %s failed: %s" % (account, e))
             failures += 1
     write_if_changed(hash_file(account), state["password_hash"] + "\n")
-    if write_if_changed(os.path.join(KEYS_DIR, account),
-                        "\n".join(values["vm_ssh_key"]) + "\n", mode=0o444):
+    if write_keys(account, values["vm_ssh_key"]):
         log("SSH keys of %s set from vm_ssh_key (%d key(s))"
             % (account, len(values["vm_ssh_key"])))
     return failures + drop_former(state)
+
+
+def write_keys(account, keys):
+    """The account's authorized keys; True if they changed. A file with the
+    same keys is kept: NixOS writes it too, with other blank lines, and AIDE
+    would report the difference."""
+    path = os.path.join(KEYS_DIR, account)
+    try:
+        with open(path) as f:
+            if [line.strip() for line in f if line.strip()] == keys:
+                return False
+    except FileNotFoundError:
+        pass
+    return write_if_changed(path, "\n".join(keys) + "\n", mode=0o444)
+
+
+def write_audit_rules(account):
+    """Audit watches on the account's ~/.ssh and shell start-up files."""
+    try:
+        entry = pwd.getpwnam(account)
+    except KeyError:
+        return
+    ssh_dir = os.path.join(entry.pw_dir, ".ssh")
+    try:
+        # A watched folder must exist when the rules are loaded.
+        if not os.path.lexists(ssh_dir):
+            os.mkdir(ssh_dir, 0o700)
+            os.chown(ssh_dir, entry.pw_uid, entry.pw_gid, follow_symlinks=False)
+    except OSError as e:
+        log("WARNING: %s can't be created: %s" % (ssh_dir, e))
+    watches = [("path", os.path.join(entry.pw_dir, f), "shell-startup")
+               for f in SHELL_STARTUP_FILES]
+    if os.path.isdir(ssh_dir):
+        watches.append(("dir", ssh_dir, "ssh-keys"))
+    write_if_changed(AUDIT_RULES, "".join(
+        "-a always,exit -F arch=%s -F %s=%s -F perm=wa -F key=%s\n" % (arch, field, path, key)
+        for field, path, key in watches for arch in ("b64", "b32")))
 
 
 def apply_hostname(host, domain):
@@ -771,7 +828,7 @@ def reset_identity():
     # Empty, not removed: systemd then generates and saves a new id.
     with open(MACHINE_ID, "w") as f:
         os.fchmod(f.fileno(), 0o444)
-    for path in IDENTITY_FILES:
+    for path in IDENTITY_FILES + [AIDE_DB]:
         if os.path.lexists(path):
             os.remove(path)
     for name in os.listdir(SSH_HOST_KEY_DIR):
@@ -849,10 +906,13 @@ def main():
         state["vm_uuid"] = values["vm_uuid"]
 
     if state.get("username"):
-        write_if_changed(STATE_FILE, json.dumps(state, indent=2) + "\n")
+        changed = write_if_changed(STATE_FILE, json.dumps(state, indent=2) + "\n")
         content = vapp_nix(values, state, groups, nics, servers, search)
         if write_if_changed(VAPP_NIX, content, mode=0o644):
             log("updated %s; the next nixos-rebuild uses it" % VAPP_NIX)
+            changed = True
+        if changed:
+            write_if_changed(AIDE_ACCEPT_FLAG, "")
     log("settings applied for %s.%s (vm_uuid %s)"
         % (values["vm_hostname"], values["vm_domain"], values["vm_uuid"]))
     if reboot:
@@ -861,4 +921,11 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        status = main()
+    finally:
+        # Also when the settings could not be read: the account is there.
+        name = load_state().get("username")
+        if name:
+            write_audit_rules(name)
+    sys.exit(status)

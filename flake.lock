@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "linux-helper": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1786702495,
+        "narHash": "sha256-nn21XoIK1knByYoPKU8XnAxT2iDkYbeb2rDDMjF9B8Y=",
+        "owner": "zharfanug",
+        "repo": "linux-helper",
+        "rev": "2b609fb9604d4f16904003a780d08d878cd8d4b6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "zharfanug",
+        "ref": "latest",
+        "repo": "linux-helper",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1797992934,
@@ -35,8 +52,27 @@
     },
     "root": {
       "inputs": {
+        "linux-helper": "linux-helper",
         "nixpkgs": "nixpkgs",
-        "ova-templates": "ova-templates"
+        "ova-templates": "ova-templates",
+        "zn-motd": "zn-motd"
+      }
+    },
+    "zn-motd": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796808929,
+        "narHash": "sha256-zFaa70jCbVOssTcY3/OV+Jg3W78GzlOGHNdQ7LWvZZk=",
+        "owner": "zharfanug",
+        "repo": "zn-motd",
+        "rev": "523e06caecaa673a0059472b4cddebbc1bd975d8",
+        "type": "github"
+      },
+      "original": {
+        "owner": "zharfanug",
+        "ref": "v4.1.2",
+        "repo": "zn-motd",
+        "type": "github"
       }
     }
   },

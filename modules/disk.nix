@@ -49,6 +49,14 @@ in
           fsType = "vfat";
           options = [ "umask=0077" ];
         };
+        "/tmp" = {
+          device = "tmpfs";
+          fsType = "tmpfs";
+          options = noexec ++ [
+            "mode=1777"
+            "size=4G"
+          ];
+        };
       };
 
     # Boots without disk 2 too (no swap).
@@ -63,10 +71,9 @@ in
     ];
 
     boot.growPartition = true;
-    boot.tmp = {
-      useTmpfs = true;
-      tmpfsSize = "4G";
-    };
+    # Not in /tmp, which is mounted while it runs.
+    systemd.services.growpart.environment.TMPDIR = "/run";
+    boot.specialFileSystems."/dev/shm".options = [ "noexec" ];
     # Nix builds need more room, and programs they can run.
     systemd.services.nix-daemon.environment.TMPDIR = "/nix/tmp";
     systemd.tmpfiles.rules = [ "d /nix/tmp 0755 root root 1d" ];

@@ -8,10 +8,24 @@
       url = "github:zharfanug/ova-templates/v1.7.0";
       flake = false;
     };
+    # Login summary and a disk usage script, installed in the VM.
+    zn-motd = {
+      url = "github:zharfanug/zn-motd/v4.1.2";
+      flake = false;
+    };
+    linux-helper = {
+      url = "github:zharfanug/linux-helper/latest";
+      flake = false;
+    };
   };
 
   outputs =
-    { self, nixpkgs, ova-templates }:
+    {
+      self,
+      nixpkgs,
+      ova-templates,
+      ...
+    }@inputs:
     let
       inherit (nixpkgs) lib;
       system = "x86_64-linux";
@@ -29,14 +43,19 @@
           modules ? [ ],
         }:
         lib.nixosSystem {
+          specialArgs = { inherit inputs; };
           modules = [
             ./modules
             ./platforms/${platform}.nix
             {
               nixpkgs.hostPlatform = system;
               system.stateVersion = templates.${template}.version;
-              # Keeps this flake's source in the VM, so rebuilds work offline.
+              # Keeps the sources in the VM, so rebuilds work offline.
               nix.registry.nixos-templates.flake = self;
+              system.extraDependencies = [
+                inputs.zn-motd
+                inputs.linux-helper
+              ];
             }
           ]
           ++ map (role: ./roles/${role}.nix) templates.${template}.roles
