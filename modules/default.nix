@@ -13,6 +13,7 @@
     ./network.nix
     ./pam.nix
     ./ssh.nix
+    ./swap.nix
     ./time.nix
     ./vapp-seed
   ];

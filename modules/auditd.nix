@@ -26,6 +26,13 @@ let
     "-${lib.getExe' config.security.audit.package "auditctl"} -e 2"
   ];
 
+  notLocked = pkgs.writeShellScript "audit-not-locked" ''
+    if ${lib.getExe' config.security.audit.package "auditctl"} -s | ${lib.getExe pkgs.gnugrep} -qx 'enabled 2'; then
+      echo "the audit rules are locked until the next reboot"
+      exit 1
+    fi
+  '';
+
   archive = pkgs.writeShellApplication {
     name = "audit-archive";
     runtimeInputs = [
@@ -190,6 +197,8 @@ in
     # The lock would make a restart by nixos-rebuild fail.
     restartIfChanged = false;
     serviceConfig = {
+      # A rebuild starts the unit again when a refused rule made it fail.
+      ExecCondition = notLocked;
       ExecStartPost = finish;
       # Also runs when a rule was refused (the unit then fails).
       ExecStopPost = lib.mkForce finish;

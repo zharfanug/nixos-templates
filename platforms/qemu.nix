@@ -15,6 +15,11 @@ in
     "console=ttyS0"
     "console=tty0"
   ];
+  # ttyS0 always exists, also in a VM without a serial port (type 0), where
+  # the login prompt would fail and restart forever.
+  systemd.services."serial-getty@".serviceConfig.ExecCondition = "${pkgs.writeShellScript "serial-port-exists" ''
+    [ "$(${pkgs.coreutils}/bin/cat "/sys/class/tty/$1/type" 2>/dev/null)" != 0 ]
+  ''} %I";
   templates.vappSeed = {
     source = "cidata";
     virtualization = "vm";

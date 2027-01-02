@@ -22,6 +22,7 @@ in
     curl
     dnsutils
     durank
+    e2fsprogs
     git
     htop
     jq

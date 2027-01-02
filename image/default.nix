@@ -13,6 +13,7 @@ let
   inherit (system) config;
   inherit (config.system.build) toplevel subvolumes;
   name = "${template}-${platform}";
+  version = "0.1.0";
 
   # /etc/nixos of the VM: imports this flake at exactly this source.
   sourceRef = { inherit (self) lastModified narHash; } // (
@@ -175,7 +176,7 @@ let
           python3
           qemu-utils
         ];
-        PRODUCT_VERSION = "0.1.0";
+        PRODUCT_VERSION = version;
         PRODUCT_URL = "https://github.com/zharfanug/nixos-templates";
       }
       ''
@@ -191,11 +192,24 @@ let
         mv work/*.ova work/*.ova.sha256 work/*.ovf work/*.manifest.json $out/
       '';
 
-  qcow2 = pkgs.runCommand "${name}-qcow2" { nativeBuildInputs = [ pkgs.qemu-utils ]; } ''
-    mkdir $out
-    ln -s ${disks}/disk.qcow2 $out/zn-${name}.qcow2
-    qemu-img convert -O qcow2 ${disks}/swap.img $out/zn-${name}-swap.qcow2
-  '';
+  qcow2 =
+    pkgs.runCommand "${name}-qcow2"
+      {
+        nativeBuildInputs = with pkgs; [
+          jq
+          qemu-utils
+        ];
+      }
+      ''
+        mkdir $out
+        cd $out
+        ln -s ${disks}/disk.qcow2 zn-${name}.qcow2
+        qemu-img convert -O qcow2 ${disks}/swap.img zn-${name}-swap.qcow2
+        for f in zn-${name}.qcow2 zn-${name}-swap.qcow2; do sha256sum $f > $f.sha256; done
+        jq '{ template, platform: "${platform}", version: "${version}",
+              files: [ "zn-${name}.qcow2", "zn-${name}-swap.qcow2" ] } + .' \
+          ${contents} > zn-${name}.manifest.json
+      '';
 in
 {
   inherit disks;
